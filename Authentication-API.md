@@ -17,17 +17,19 @@ This module provides user registration and email verification functionality for 
 **Common fields (required for all roles):**
 - `email` (string, required): User's email address
 - `password` (string, required): Password (must meet Django password validation rules)
+- `first_name` (string, required): User's first name (max 150 characters)
+- `last_name` (string, required): User's last name (max 150 characters)
 - `role` (string, required): User role - either `"startup"` or `"investor"`
 
 **Startup-specific fields:**
-- `company_name` (string, required): Company name
-- `short_pitch` (string, optional): Brief company description
+- `company_name` (string, required): Company name (max 255 characters)
+- `description` (string, optional): Company description
 - `website` (string, optional): Company website URL
-- `contact_phone` (string, optional): Contact phone number
+- `phone` (string, optional): Contact phone number (max 20 characters)
 
 **Investor-specific fields:**
-- `investment_range_min` (decimal, required): Minimum investment amount
-- `investment_range_max` (decimal, optional): Maximum investment amount
+- `investment_range_min` (decimal, required): Minimum investment amount (max 12 digits, 2 decimal places)
+- `investment_range_max` (decimal, optional): Maximum investment amount (max 12 digits, 2 decimal places)
 
 #### Examples
 
@@ -39,11 +41,13 @@ Content-Type: application/json
 {
   "email": "alice@example.com",
   "password": "SecurePass123!",
+  "first_name": "Alice",
+  "last_name": "Smith",
   "role": "startup",
   "company_name": "Handmade Co",
-  "short_pitch": "Woodwork & ceramics",
+  "description": "Woodwork & ceramics",
   "website": "https://example.com",
-  "contact_phone": "+380123456789"
+  "phone": "+380123456789"
 }
 ```
 
@@ -55,6 +59,8 @@ Content-Type: application/json
 {
   "email": "bob@investor.com",
   "password": "SecurePass123!",
+  "first_name": "Bob",
+  "last_name": "Johnson",
   "role": "investor",
   "investment_range_min": 10000.00,
   "investment_range_max": 100000.00
@@ -85,12 +91,24 @@ Content-Type: application/json
 **Missing Required Field** - `400 Bad Request`
 ```json
 {
+  "first_name": ["This field is required."]
+}
+```
+```json
+{
   "company_name": ["This field is required for startups"]
 }
 ```
 ```json
 {
   "investment_range_min": ["This field is required for investors"]
+}
+```
+
+**Duplicate Email** - `201 Created` (Anti-enumeration)
+```json
+{
+  "detail": "Verification email sent."
 }
 ```
 
@@ -106,7 +124,7 @@ Passwords must meet Django's default validation rules:
 
 ### 2. Email Verification
 
-**Endpoint:** `GET /api/auth/verify/<uid>/<token>/`
+**Endpoint:** `GET /api/auth/verify/<str:uid>/<str:token>/`
 
 **Description:** Verify user's email address using the token sent via email.
 
@@ -129,9 +147,15 @@ GET /api/auth/verify/MQ/abc123-def456/
 }
 ```
 
+**Already Verified** - `200 OK`
+```json
+{
+  "detail": "Email already verified. You can log in."
+}
+```
+
 After successful verification:
 - User's `is_active` status is set to `true`
-- User's `is_verified` status is set to `true`
 - User can now log in
 
 #### Error Responses
@@ -178,6 +202,20 @@ This API implements a strict anti-enumeration approach to prevent attackers from
 
 ---
 
+## URL Configuration
+
+```python
+from django.urls import path
+from .views import RegisterView, VerifyEmailView
+
+urlpatterns = [
+    path('register/', RegisterView.as_view(), name='register'),
+    path('verify/<str:uid>/<str:token>/', VerifyEmailView.as_view(), name='verify-email')
+]
+```
+
+---
+
 ## Testing
 
 ### Run All Tests
@@ -199,9 +237,11 @@ docker-compose exec backend python manage.py test apps.authentication.tests.Emai
 The test suite covers:
 - ✅ Successful startup registration
 - ✅ Successful investor registration
+- ✅ Missing first_name validation
+- ✅ Missing last_name validation
 - ✅ Password validation (weak passwords rejected)
 - ✅ Email format validation
-- ✅ Missing required fields
+- ✅ Missing required fields (company_name, investment_range_min)
 - ✅ Role-specific validation
 - ✅ Duplicate email anti-enumeration
 - ✅ Successful email verification
@@ -226,79 +266,40 @@ View emails in Docker logs:
 docker-compose logs -f backend
 ```
 
-### Main branch
-
-configure SMTP settings in `.env`:
-```env
-EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
-EMAIL_HOST=smtp.sendgrid.net
-EMAIL_PORT=587
-EMAIL_USE_TLS=True
-EMAIL_HOST_USER=apikey
-EMAIL_HOST_PASSWORD=your_sendgrid_api_key
-DEFAULT_FROM_EMAIL=noreply@yourdomain.com
-FRONTEND_URL=https://yourdomain.com
-```
-
----
-
-## Models
-
-### User
-Custom user model with email as primary identifier.
-
-**Fields:**
-- `email` (EmailField, unique)
-- `is_verified` (BooleanField, default=False)
-- `username` (CharField, auto-generated from email)
-
-### StartupProfile
-One-to-one relationship with User.
-
-**Fields:**
-- `company_name` (CharField)
-- `short_pitch` (TextField, optional)
-- `website` (URLField, optional)
-- `phone` (CharField, optional)
-- `created_at` (DateTimeField)
-- `updated_at` (DateTimeField)
-
-### InvestorProfile
-One-to-one relationship with User.
-
-**Fields:**
-- `investment_range_min` (DecimalField, optional)
-- `investment_range_max` (DecimalField, optional)
-- `industries_of_interest` (TextField, optional)
-- `created_at` (DateTimeField)
-- `updated_at` (DateTimeField)
-
----
-
 ## API Testing with Postman
 
 ### Register a Startup
-```
- {
-    "email": "startup@test.com",
-    "password": "SecurePass123!",
-    "role": "startup",
-    "company_name": "Test Startup",
-    "short_pitch": "Innovative solutions",
-    "website": "https://test.com",
-    "contact_phone": "+380123456789"
-  }
+```json
+POST /api/auth/register/
+Content-Type: application/json
+
+{
+  "email": "startup@test.com",
+  "password": "SecurePass123!",
+  "first_name": "John",
+  "last_name": "Doe",
+  "role": "startup",
+  "company_name": "Test Startup",
+  "description": "Innovative solutions",
+  "website": "https://test.com",
+  "phone": "+380123456789"
+}
 ```
 
 ### Register an Investor
-```
+```json
+POST /api/auth/register/
+Content-Type: application/json
+
 {
-    "email": "investor@test.com",
-    "password": "SecurePass123!",
-    "role": "investor",
-    "investment_range_min": 50000,
-    "investment_range_max": 500000
-  }
+  "email": "investor@test.com",
+  "password": "SecurePass123!",
+  "first_name": "Jane",
+  "last_name": "Smith",
+  "role": "investor",
+  "investment_range_min": 50000,
+  "investment_range_max": 500000
+}
 ```
 
 ### Verify Email
@@ -320,7 +321,8 @@ docker-compose logs backend | grep -A 10 "Verify your email"
 
 ### Issue: "This field is required" for optional fields
 
-**Solution:** Ensure role-specific required fields are provided:
+**Solution:** Ensure all required fields are provided:
+- Common: `email`, `password`, `first_name`, `last_name`, `role`
 - Startup: `company_name` is required
 - Investor: `investment_range_min` is required
 
@@ -340,3 +342,13 @@ docker-compose up --build -d
 docker-compose exec backend python manage.py migrate
 docker-compose exec backend python manage.py test apps.authentication
 ```
+
+---
+
+## Notes
+
+- Users are created with `is_active=False` and must verify their email before logging in
+- Verification links are sent to the email provided during registration
+- In DEBUG mode, verification links point to `localhost:8000`
+- In production, verification links use `FRONTEND_URL` from settings
+- All profile fields beyond the required ones are auto-populated with default values
